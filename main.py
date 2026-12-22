@@ -164,23 +164,34 @@ class MatkiApp(App):
         elif tab_name == "arch":
             self.build_arch_view()
 
-    def open_android_alarm(self, hour, minute, message):
+    def schedule_calendar_event(self, target_date, hour, minute, title, description):
         if platform == "android":
             try:
-                from jnius import autoclass
+                from jnius import autoclass, cast
                 Intent = autoclass("android.content.Intent")
-                AlarmClock = autoclass("android.provider.AlarmClock")
+                Uri = autoclass("android.net.Uri")
                 PythonActivity = autoclass("org.kivy.android.PythonActivity")
-                intent = Intent(AlarmClock.ACTION_SET_ALARM)
-                intent.putExtra(AlarmClock.EXTRA_HOUR, int(hour))
-                intent.putExtra(AlarmClock.EXTRA_MINUTES, int(minute))
-                intent.putExtra(AlarmClock.EXTRA_MESSAGE, str(message))
-                intent.putExtra(AlarmClock.EXTRA_SKIP_UI, False)
+
+                dt_start = datetime(target_date.year, target_date.month, target_date.day, hour, minute)
+                dt_end = dt_start + timedelta(hours=1)
+                start_ms = int(dt_start.timestamp() * 1000)
+                end_ms = int(dt_end.timestamp() * 1000)
+
+                intent = Intent(Intent.ACTION_INSERT)
+                intent.setData(Uri.parse("content://com.android.calendar/events"))
+                intent.putExtra("title", str(title))
+                intent.putExtra("description", str(description))
+                intent.putExtra("beginTime", start_ms)
+                intent.putExtra("endTime", end_ms)
+                intent.putExtra("hasAlarm", 1)
                 PythonActivity.mActivity.startActivity(intent)
-            except Exception as e:
-                self.show_msg("Будильник", f"Поставьте будильник вручную на {hour:02d}:{minute:02d}\n({message})")
-        else:
-            self.show_msg("Будильник", f"На телефоне откроется будильник на {hour:02d}:{minute:02d}:\n{message}")
+                return
+            except Exception:
+                pass
+        self.show_msg(
+            "Напоминание",
+            f"Дата: {target_date.strftime('%d.%m.%Y')} в {hour:02d}:{minute:02d}\n{title}"
+        )
 
     def build_active_view(self):
         batches = self.db.get_batches(active=1)
@@ -258,10 +269,18 @@ class MatkiApp(App):
             card.add_widget(body_lbl)
 
             row1 = BoxLayout(size_hint_y=None, height=dp(40), spacing=dp(6))
-            btn_alarm_cut = FlatButton(text="Будильник: Срезка", bg_color=C_TAB_INACTIVE, font_size="13sp")
-            btn_alarm_iso = FlatButton(text="Будильник: Изоляция", bg_color=C_BTN_DANGER, font_size="13sp")
-            btn_alarm_cut.bind(on_release=lambda x, n=nurse, d=day_cut: self.open_android_alarm(8, 0, f"Улей {n}: Срезка лишних маточников ({d.strftime('%d.%m')})"))
-            btn_alarm_iso.bind(on_release=lambda x, n=nurse, d=day_iso: self.open_android_alarm(8, 0, f"Улей {n}: СРОЧНО изоляция маточников ({d.strftime('%d.%m')})"))
+            btn_alarm_cut = FlatButton(text="Сигнал: Срезка (7д)", bg_color=C_TAB_INACTIVE, font_size="13sp")
+            btn_alarm_iso = FlatButton(text="Сигнал: Изоляция (11д)", bg_color=C_BTN_DANGER, font_size="13sp")
+            btn_alarm_cut.bind(on_release=lambda x, n=nurse, d=day_cut: self.schedule_calendar_event(
+                d, 8, 0,
+                f"Пасека Улей №{n}: Срезка лишних маточников + расплод",
+                "Срезать лишние свищевые маточники на других рамках и подставить свежий расплод от трутовок."
+            ))
+            btn_alarm_iso.bind(on_release=lambda x, n=nurse, d=day_iso: self.schedule_calendar_event(
+                d, 8, 0,
+                f"Пасека Улей №{n}: СРОЧНО изоляция маточников!",
+                "Изолировать маточники в клеточки Титова или раздать по отводкам, чтобы не разгрызли и не ушли роем!"
+            ))
             row1.add_widget(btn_alarm_cut)
             row1.add_widget(btn_alarm_iso)
             card.add_widget(row1)
