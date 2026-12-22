@@ -13,10 +13,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.10
+      - name: Set up Python 3.8
         uses: actions/setup-python@v5
         with:
-          python-version: '3.10'
+          python-version: '3.8'
 
       - name: Install Kivy and PyInstaller
         run: |
@@ -29,11 +29,11 @@ jobs:
           SDL_VIDEODRIVER: dummy
           KIVY_NO_ARGS: "1"
         run: |
-          pyinstaller --onefile --windowed --name "Matki_App" main.py
+          pyinstaller --onefile --windowed --name "Paseka_App" main.py
 
       - name: Upload EXE artifact
         uses: actions/upload-artifact@v4
         with:
-          name: matki-windows-exe
+          name: windows-exe-win7
           path: dist/*.exe
           
