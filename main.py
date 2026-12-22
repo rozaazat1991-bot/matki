@@ -167,9 +167,9 @@ class MatkiApp(App):
     def schedule_calendar_event(self, target_date, hour, minute, title, description):
         if platform == "android":
             try:
-                from jnius import autoclass, cast
+                from jnius import autoclass
                 Intent = autoclass("android.content.Intent")
-                Uri = autoclass("android.net.Uri")
+                String = autoclass("java.lang.String")
                 PythonActivity = autoclass("org.kivy.android.PythonActivity")
 
                 dt_start = datetime(target_date.year, target_date.month, target_date.day, hour, minute)
@@ -177,13 +177,13 @@ class MatkiApp(App):
                 start_ms = int(dt_start.timestamp() * 1000)
                 end_ms = int(dt_end.timestamp() * 1000)
 
-                intent = Intent(Intent.ACTION_INSERT)
-                intent.setData(Uri.parse("content://com.android.calendar/events"))
-                intent.putExtra("title", str(title))
-                intent.putExtra("description", str(description))
-                intent.putExtra("beginTime", start_ms)
-                intent.putExtra("endTime", end_ms)
-                intent.putExtra("hasAlarm", 1)
+                intent = Intent(Intent.ACTION_EDIT)
+                intent.setType(String("vnd.android.cursor.item/event"))
+                intent.putExtra(String("title"), String(title))
+                intent.putExtra(String("description"), String(description))
+                intent.putExtra(String("beginTime"), start_ms)
+                intent.putExtra(String("endTime"), end_ms)
+                intent.putExtra(String("hasAlarm"), 1)
                 PythonActivity.mActivity.startActivity(intent)
                 return
             except Exception:
