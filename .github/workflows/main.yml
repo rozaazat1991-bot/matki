@@ -116,6 +116,7 @@ jobs:
           buildozer init
           sed -i 's/title = My Application/title = Matki/g' buildozer.spec
           sed -i 's/package.name = myapp/package.name = matki/g' buildozer.spec
+          sed -i 's/package.domain = org.test/package.domain = ru.rozaazat/g' buildozer.spec
           sed -i 's|.*android.permissions =.*|android.permissions = POST_NOTIFICATIONS, WAKE_LOCK, RECEIVE_BOOT_COMPLETED|g' buildozer.spec
           sed -i 's|.*services =.*|services = Monitor:service.py:sticky|g' buildozer.spec
           sed -i 's/android.archs = arm64-v8a, armeabi-v7a/android.archs = arm64-v8a/g' buildozer.spec
@@ -124,14 +125,20 @@ jobs:
           sed -i 's/.*android.api =.*/android.api = 34/g' buildozer.spec
           sed -i 's/# android.accept_sdk_license = False/android.accept_sdk_license = True/g' buildozer.spec
 
-      - name: Build APK with Buildozer
+      - name: Build and Sign Release APK
         run: |
-          buildozer -v android debug
+          buildozer -v android release
+          keytool -genkey -v -keystore matki.keystore -alias matki_key -keyalg RSA -keysize 2048 -validity 10000 -storepass matki2026 -keypass matki2026 -dname "CN=Matki, O=Matki, C=RU"
+          UNSIGNED_APK=$(ls bin/*-release-unsigned.apk | head -n 1)
+          ~/.buildozer/android/platform/android-sdk/build-tools/34.0.0/zipalign -v -p 4 "$UNSIGNED_APK" bin/matki-aligned.apk
+          ~/.buildozer/android/platform/android-sdk/build-tools/34.0.0/apksigner sign --ks matki.keystore --ks-key-alias matki_key --ks-pass pass:matki2026 --key-pass pass:matki2026 --out bin/matki-rustore.apk bin/matki-aligned.apk
 
       - name: Upload APK artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: matki-apk
-          path: bin/*.apk
-          
+          name: matki-rustore
+          path: |
+            bin/matki-rustore.apk
+            matki.keystore
+            
