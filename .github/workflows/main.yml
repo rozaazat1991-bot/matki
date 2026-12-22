@@ -29,6 +29,83 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y python3-pip build-essential git python3 python3-dev libsdl2-dev libsdl2-image-dev libsdl2-mixer-dev libsdl2-ttf-dev libportmidi-dev zlib1g-dev autoconf automake libtool pkg-config cmake libffi-dev libssl-dev unzip zip
 
+      - name: Create background monitor service
+        run: |
+          cat << 'EOF' > service.py
+          import os, time, sqlite3
+          from datetime import datetime, timedelta
+          from jnius import autoclass
+
+          Context = autoclass("android.content.Context")
+          NotificationManager = autoclass("android.app.NotificationManager")
+          NotificationChannel = autoclass("android.app.NotificationChannel")
+          NotificationBuilder = autoclass("android.app.Notification$Builder")
+          PendingIntent = autoclass("android.app.PendingIntent")
+          Intent = autoclass("android.content.Intent")
+          String = autoclass("java.lang.String")
+          PythonService = autoclass("org.kivy.android.PythonService")
+
+          def notify(nid, title, text):
+              try:
+                  srv = PythonService.mService
+                  nm = srv.getSystemService(Context.NOTIFICATION_SERVICE)
+                  ch_id = String("matki_urgent")
+                  ch = NotificationChannel(ch_id, String("Вывод маток"), NotificationManager.IMPORTANCE_HIGH)
+                  ch.enableVibration(True)
+                  nm.createNotificationChannel(ch)
+                  launch = srv.getPackageManager().getLaunchIntentForPackage(srv.getPackageName())
+                  flags = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT
+                  pi = PendingIntent.getActivity(srv, int(nid), launch, flags)
+                  icon_id = srv.getApplicationInfo().icon
+                  b = NotificationBuilder(srv, ch_id)
+                  b.setContentTitle(String(title))
+                  b.setContentText(String(text))
+                  b.setSmallIcon(icon_id)
+                  b.setAutoCancel(True)
+                  b.setContentIntent(pi)
+                  nm.notify(int(nid), b.build())
+                  return True
+              except Exception:
+                  return False
+
+          while True:
+              try:
+                  srv = PythonService.mService
+                  db_path = os.path.join(srv.getFilesDir().getAbsolutePath(), "app", "matki.db")
+                  if not os.path.exists(db_path):
+                      db_path = os.path.join(srv.getFilesDir().getAbsolutePath(), "matki.db")
+                  if os.path.exists(db_path):
+                      conn = sqlite3.connect(db_path)
+                      c = conn.cursor()
+                      c.execute("CREATE TABLE IF NOT EXISTS sent_notifs (tag TEXT PRIMARY KEY)")
+                      rows = c.execute("SELECT id, nurse_hive, start_date, material_type, brood_interval, last_brood_date FROM batches WHERE active=1").fetchall()
+                      today = datetime.now().date()
+                      t_str = today.strftime("%Y-%m-%d")
+                      for bid, nurse, s_str, m_type, b_int, lb_str in rows:
+                          dt_s = datetime.strptime(s_str, "%d.%m.%Y").date()
+                          dt_lb = datetime.strptime(lb_str, "%d.%m.%Y").date()
+                          sh = 1 if "личинка" in m_type else 0
+                          d_cut = (dt_s + timedelta(days=7 - sh) - today).days
+                          d_iso = (dt_s + timedelta(days=11 - sh) - today).days
+                          d_brd = (dt_lb + timedelta(days=b_int) - today).days
+                          alerts = []
+                          if d_iso in (0, 1):
+                              alerts.append((f"iso_{bid}_{t_str}", bid * 10 + 1, f"Улей №{nurse}: СРОЧНО изоляция маточников!", "Изолируйте маточники в клеточки, чтобы не разгрызли и не ушли роем!"))
+                          if d_cut in (0, 1):
+                              alerts.append((f"cut_{bid}_{t_str}", bid * 10 + 2, f"Улей №{nurse}: Срезка лишних маточников (7 дн.)", "Срежьте лишние маточники на др. рамках и подставьте свежий расплод."))
+                          if d_brd in (0, 1):
+                              alerts.append((f"brd_{bid}_{t_str}", bid * 10 + 3, f"Улей №{nurse}: Подставить расплод ({b_int} дн.)", "Пора поставить контрольную рамку открытого расплода от трутовок."))
+                          for tag, nid, title, body in alerts:
+                              if not c.execute("SELECT 1 FROM sent_notifs WHERE tag=?", (tag,)).fetchone():
+                                  if notify(nid, title, body):
+                                      c.execute("INSERT INTO sent_notifs (tag) VALUES (?)", (tag,))
+                                      conn.commit()
+                      conn.close()
+              except Exception:
+                  pass
+              time.sleep(1800)
+          EOF
+
       - name: Install Buildozer and Cython
         run: |
           pip install --upgrade pip setuptools wheel
@@ -39,6 +116,8 @@ jobs:
           buildozer init
           sed -i 's/title = My Application/title = Matki/g' buildozer.spec
           sed -i 's/package.name = myapp/package.name = matki/g' buildozer.spec
+          sed -i 's|.*android.permissions =.*|android.permissions = POST_NOTIFICATIONS, WAKE_LOCK, RECEIVE_BOOT_COMPLETED|g' buildozer.spec
+          sed -i 's|.*services =.*|services = Monitor:service.py:sticky|g' buildozer.spec
           sed -i 's/android.archs = arm64-v8a, armeabi-v7a/android.archs = arm64-v8a/g' buildozer.spec
           sed -i 's/.*android.ndk =.*/android.ndk = 25b/g' buildozer.spec
           sed -i 's/.*android.build_tools =.*/android.build_tools = 34.0.0/g' buildozer.spec
