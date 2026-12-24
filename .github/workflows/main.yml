@@ -1,4 +1,4 @@
-name: Build Signed Release APK
+name: Build Signed Release AAB
 
 on:
   push:
@@ -52,7 +52,7 @@ jobs:
                   ch_id = String("matki_urgent")
                   ch = NotificationChannel(ch_id, String("Вывод маток"), NotificationManager.IMPORTANCE_HIGH)
                   ch.enableVibration(True)
-                  nm.createNotificationChannel(channel := ch)
+                  nm.createNotificationChannel(ch)
                   launch = srv.getPackageManager().getLaunchIntentForPackage(srv.getPackageName())
                   flags = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT
                   pi = PendingIntent.getActivity(srv, int(nid), launch, flags)
@@ -111,7 +111,7 @@ jobs:
           pip install --upgrade pip setuptools wheel
           pip install "buildozer==1.5.0" "cython==0.29.36"
 
-      - name: Generate Release Keystore and Build Signed APK
+      - name: Generate Release Keystore and Build Signed AAB
         run: |
           keytool -genkey -v -keystore release.keystore -alias paseka_key -keyalg RSA -keysize 2048 -validity 10000 -storepass paseka2026 -keypass paseka2026 -dname "CN=Paseka Developer, OU=Apiary, O=Paseka, L=Meleuz, S=Bashkortostan, C=RU"
           buildozer init
@@ -126,18 +126,16 @@ jobs:
           sed -i 's/.*android.api =.*/android.api = 34/g' buildozer.spec
           sed -i 's/# android.accept_sdk_license = False/android.accept_sdk_license = True/g' buildozer.spec
           buildozer -v android release
-          UNSIGNED_APK=$(ls bin/*-release-unsigned.apk | head -n 1)
-          ZIPALIGN=$(find ~/.buildozer/android/platform/android-sdk/build-tools/ -name zipalign | head -n 1)
-          APKSIGNER=$(find ~/.buildozer/android/platform/android-sdk/build-tools/ -name apksigner | head -n 1)
-          $ZIPALIGN -v -p 4 "$UNSIGNED_APK" bin/matki-aligned.apk
-          $APKSIGNER sign --ks release.keystore --ks-key-alias paseka_key --ks-pass pass:paseka2026 --key-pass pass:paseka2026 --out bin/matki-1.0-signed-release.apk bin/matki-aligned.apk
+          AAB_FILE=$(ls bin/*-release.aab | head -n 1)
+          jarsigner -verbose -sigalg SHA256withRSA -digestalg SHA-256 -keystore release.keystore -storepass paseka2026 -keypass paseka2026 "$AAB_FILE" paseka_key
+          cp "$AAB_FILE" bin/matki-1.0-signed-release.aab
 
-      - name: Upload Signed APK and Keystore
+      - name: Upload Signed AAB and Keystore
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: matki-release-package
           path: |
-            bin/*-signed-release.apk
+            bin/*-signed-release.aab
             release.keystore
             
